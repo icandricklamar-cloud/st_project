@@ -301,4 +301,15 @@ with tab3:
 
         comp_rows.append({
             "모델 구성": name,
-            "사용 변수": ",
+            "사용 변수": ", ".join(cols),
+            "상관계수 (r / R)": r_disp,
+            "결정계수 (R²)": round(r2_val, 3),
+            "평균절대오차 (MAE)": round(mean_absolute_error(y, pred), 3),
+        })
+
+    st.dataframe(
+        pd.DataFrame(comp_rows), hide_index=True, use_container_width=True
+    )
+
+    st.subheader("30개 팀 전처리 완료 데이터 표")
+    st.dataframe(df, hide_index=True, use_container_width=True)
