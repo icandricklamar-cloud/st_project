@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import streamlit as st
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, r2_score
+import streamlit as st
 
 st.set_page_config(
     page_title="NBA 3점슛과 승률 회귀 분석",
@@ -47,11 +47,13 @@ RAW_CSV = """Team,3P,3PA,FG%,W/L%,PS/G,PA/G
 브루클린 네츠,13.1,38.4,0.443,0.244,105.9,115.9
 """
 
+
 @st.cache_data
 def load_data() -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(RAW_CSV))
     df["득실점차(PS-PA)"] = (df["PS/G"] - df["PA/G"]).round(1)
     return df
+
 
 df = load_data()
 
@@ -66,7 +68,12 @@ selected_x = st.sidebar.selectbox(
 highlight_teams = st.sidebar.multiselect(
     "그래프에 이름 표시할 팀 선택",
     options=df["Team"].tolist(),
-    default=["샬럿 호니츠", "디트로이트 피스턴스", "오클라호마 시티 썬더", "워싱턴 위저즈"],
+    default=[
+        "샬럿 호니츠",
+        "디트로이트 피스턴스",
+        "오클라호마 시티 썬더",
+        "워싱턴 위저즈",
+    ],
 )
 show_labels = st.sidebar.checkbox("모든 팀 이름 표시", value=False)
 
@@ -77,7 +84,7 @@ st.sidebar.download_button(
     mime="text/csv",
 )
 
-# 회귀 모델 계산 (선택된 X -> W/L%)
+# 회귀 모델 및 상관계수 계산 (선택된 X -> W/L%)
 X = df[[selected_x]].values
 y = df["W/L%"].values
 
@@ -90,7 +97,8 @@ baseline_pred = np.full_like(y, y.mean())
 baseline_mae = mean_absolute_error(y, baseline_pred)
 
 model_mae = mean_absolute_error(y, y_pred)
-model_r2 = r2_score(y, y_pred)
+model_r = np.corrcoef(df[selected_x].values, y)[0, 1]  # 단순 피어슨 상관계수 (r)
+model_r2 = r2_score(y, y_pred)  # 결정계수 (R²)
 slope = model.coef_[0]
 intercept = model.intercept_
 
@@ -100,17 +108,44 @@ df["절대오차"] = df["오차(실제-예측)"].abs().round(3)
 
 # 상단 제목
 st.title("🏀 NBA에서 3점슛이 승률에 정말 영향을 미치는가?")
-st.caption("데이터 출처: Basketball-Reference (2025-26 NBA 정규시즌 30개 팀, 각 82경기 기준 | 전처리: 요약 행 1행 제외 31행→30행, 결측치 0행)")
+st.caption(
+    "데이터 출처: Basketball-Reference (2025-26 NBA 정규시즌 30개 팀, 각 82경기"
+    " 기준 | 전처리: 요약 행 1행 제외 31행→30행, 결측치 0행)"
+)
 
-# 핵심 지표 요약 카드
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("회귀식 기울기", f"{slope:+.4f}", help=f"{selected_x}가 1 증가할 때 승률 변화량")
-col2.metric("결정계수 (R²)", f"{model_r2:.3f}", help="1에 가까울수록 해당 변수로 승률 변동을 잘 설명함")
-col3.metric("모델 평균절대오차 (MAE)", f"{model_mae:.3f}", delta=f"{model_mae - baseline_mae:+.3f} (베이스라인 대비)", delta_color="inverse")
-col4.metric("베이스라인 MAE (평균 예측)", f"{baseline_mae:.3f}", help="모든 팀 승률을 리그 평균(0.500)으로 찍었을 때 오차")
+# 핵심 지표 요약 카드 (r과 R² 모두 표시)
+col1, col2, col3, col4, col5 = st.columns(5)
+col1.metric(
+    "회귀식 기울기",
+    f"{slope:+.4f}",
+    help=f"{selected_x}가 1 증가할 때 승률 변화량",
+)
+col2.metric(
+    "상관계수 (r)",
+    f"{model_r:+.3f}",
+    help="-1 ~ +1 사이 값으로, 두 변수 간 직선 관계의 방향과 강도를 나타냄",
+)
+col3.metric(
+    "결정계수 (R²)",
+    f"{model_r2:.3f}",
+    help="0 ~ 1 사이 값으로, 해당 변수가 승률 변동을 설명하는 비율(오차 감소율)",
+)
+col4.metric(
+    "모델 평균절대오차 (MAE)",
+    f"{model_mae:.3f}",
+    delta=f"{model_mae - baseline_mae:+.3f} (베이스라인 대비)",
+    delta_color="inverse",
+)
+col5.metric(
+    "베이스라인 MAE (평균 예측)",
+    f"{baseline_mae:.3f}",
+    help="모든 팀 승률을 리그 평균(0.500)으로 찍었을 때 오차",
+)
 
 st.info(
     f"**선형 회귀식:** `예측 W/L% = {slope:.4f} × ({selected_x}) + {intercept:.4f}`  |  "
+    f"**상관계수(r):** `{model_r:+.3f}`  |  "
+    f"**결정계수(R²):** `{model_r2:.3f}`  |  "
     f"표본 수: **30개 팀** (결측치 0행)"
 )
 
@@ -140,20 +175,46 @@ with tab1:
             "PS/G": ":.1f",
             "PA/G": ":.1f",
         },
-        labels={selected_x: f"{selected_x} (독립변수)", "W/L%": "정규시즌 승률 W/L% (종속변수)"},
+        labels={
+            selected_x: f"{selected_x} (독립변수)",
+            "W/L%": "정규시즌 승률 W/L% (종속변수)",
+        },
         height=540,
     )
-    fig.update_traces(marker=dict(size=11, color="#1f77b4", line=dict(width=1, color="white")))
+    fig.update_traces(
+        marker=dict(
+            size=11, color="#1f77b4", line=dict(width=1, color="white")
+        )
+    )
 
-    # 회귀선 추가
+    # 회귀선 추가 (범례에 r과 R² 모두 표시)
     fig.add_trace(
         go.Scatter(
             x=x_range,
             y=line_y,
             mode="lines",
-            name=f"선형 회귀선 (R²={model_r2:.3f})",
+            name=f"선형 회귀선 (r={model_r:+.3f}, R²={model_r2:.3f})",
             line=dict(color="#e63946", width=3),
         )
+    )
+
+    # 그래프 좌측 상단에 r과 R² 요약 박스 추가
+    fig.add_annotation(
+        xref="paper",
+        yref="paper",
+        x=0.02,
+        y=0.97,
+        text=(
+            f"<b>상관계수 (r) = {model_r:+.3f}</b><br>"
+            f"<b>결정계수 (R²) = {model_r2:.3f}</b>"
+        ),
+        showarrow=False,
+        align="left",
+        bgcolor="rgba(255, 255, 255, 0.88)",
+        bordercolor="#cccccc",
+        borderwidth=1,
+        borderpad=6,
+        font=dict(size=12, color="#111111"),
     )
 
     # 팀 이름 주석 표시
@@ -170,12 +231,19 @@ with tab1:
                 font=dict(size=11, color="#222222"),
             )
 
-    fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1))
+    fig.update_layout(
+        legend=dict(
+            orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1
+        )
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 with tab2:
     st.subheader("회귀선 예측과 실제 승률 차이가 큰 팀 (오차 분석)")
-    st.write("양수(+)는 3점슛(또는 선택 변수) 대비 실제 승률이 훨씬 높은 팀, 음수(-)는 실제 승률이 훨씬 낮은 팀입니다.")
+    st.write(
+        "양수(+)는 3점슛(또는 선택 변수) 대비 실제 승률이 훨씬 높은 팀,"
+        " 음수(-)는 실제 승률이 훨씬 낮은 팀입니다."
+    )
 
     sorted_err = df.sort_values("오차(실제-예측)", ascending=True)
     fig_err = px.bar(
@@ -195,14 +263,18 @@ with tab2:
     with c1:
         st.markdown("**예측보다 실제 승률이 높았던 상위 5팀**")
         st.dataframe(
-            df.sort_values("오차(실제-예측)", ascending=False)[["Team", "3P", "W/L%", "예측 승률", "오차(실제-예측)", "PA/G"]].head(5),
+            df.sort_values("오차(실제-예측)", ascending=False)[
+                ["Team", "3P", "W/L%", "예측 승률", "오차(실제-예측)", "PA/G"]
+            ].head(5),
             hide_index=True,
             use_container_width=True,
         )
     with c2:
         st.markdown("**예측보다 실제 승률이 낮았던 하위 5팀**")
         st.dataframe(
-            df.sort_values("오차(실제-예측)", ascending=True)[["Team", "3P", "W/L%", "예측 승률", "오차(실제-예측)", "PA/G"]].head(5),
+            df.sort_values("오차(실제-예측)", ascending=True)[
+                ["Team", "3P", "W/L%", "예측 승률", "오차(실제-예측)", "PA/G"]
+            ].head(5),
             hide_index=True,
             use_container_width=True,
         )
@@ -220,15 +292,13 @@ with tab3:
     for name, cols in feature_sets.items():
         m = LinearRegression().fit(df[cols], y)
         pred = m.predict(df[cols])
+        r2_val = r2_score(y, pred)
+        # 단일 변수는 부호 있는 상관계수 r 표시, 다중 회귀는 다중상관계수 R(양수) 표시
+        if len(cols) == 1:
+            r_disp = f"{np.corrcoef(df[cols[0]].values, y)[0, 1]:+.3f}"
+        else:
+            r_disp = f"{np.sqrt(max(r2_val, 0)):.3f} (다중 R)"
+
         comp_rows.append({
             "모델 구성": name,
-            "사용 변수": ", ".join(cols),
-            "결정계수 (R²)": round(r2_score(y, pred), 3),
-            "평균절대오차 (MAE)": round(mean_absolute_error(y, pred), 3),
-        })
-
-    st.dataframe(pd.DataFrame(comp_rows), hide_index=True, use_container_width=True)
-
-    st.subheader("30개 팀 전처리 완료 데이터 표")
-    st.dataframe(df, hide_index=True, use_container_width=True)
-
+            "사용 변수": ",
